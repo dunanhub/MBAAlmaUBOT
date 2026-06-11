@@ -1,0 +1,217 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum AdminRole {
+  ADMIN
+}
+
+enum SessionType {
+  REGULAR
+  MULTI_GROUP
+}
+
+enum SessionStatus {
+  DRAFT
+  ACTIVE
+  COMPLETED
+}
+
+enum AiReportScope {
+  QUESTION
+  SESSION
+  SESSION_OPTION
+  DAY
+  EVENT
+}
+
+model Admin {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  passwordHash String
+  role         AdminRole @default(ADMIN)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+}
+
+model Event {
+  id           String        @id @default(cuid())
+  title        String
+  description  String?
+  startsAt     DateTime?
+  endsAt       DateTime?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  days         EventDay[]
+  speakers     Speaker[]
+  sessions     Session[]
+  participants Participant[]
+  aiReports    AiReport[]
+}
+
+model EventDay {
+  id           String        @id @default(cuid())
+  eventId      String
+  dayNumber    Int
+  title        String
+  date         DateTime?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  event        Event         @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  programItems ProgramItem[]
+  sessions     Session[]
+  aiReports    AiReport[]
+
+  @@unique([eventId, dayNumber])
+}
+
+model ProgramItem {
+  id          String    @id @default(cuid())
+  eventDayId  String
+  speakerId   String?
+  sessionId   String?
+  startsAt    DateTime
+  endsAt      DateTime?
+  title       String
+  description String?
+  location    String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  eventDay    EventDay  @relation(fields: [eventDayId], references: [id], onDelete: Cascade)
+  speaker     Speaker?  @relation(fields: [speakerId], references: [id], onDelete: SetNull)
+  session     Session?  @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+}
+
+model Speaker {
+  id           String        @id @default(cuid())
+  eventId      String
+  fullName     String
+  bio          String?
+  description  String?
+  photoUrl     String?
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  event        Event         @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  programItems ProgramItem[]
+  sessions     Session[]
+}
+
+model Session {
+  id           String          @id @default(cuid())
+  eventId      String
+  eventDayId   String
+  speakerId    String?
+  title        String
+  description  String?
+  location     String?
+  type         SessionType     @default(REGULAR)
+  status       SessionStatus   @default(DRAFT)
+  startsAt     DateTime?
+  endsAt       DateTime?
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+  event        Event           @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  eventDay     EventDay        @relation(fields: [eventDayId], references: [id], onDelete: Cascade)
+  speaker      Speaker?        @relation(fields: [speakerId], references: [id], onDelete: SetNull)
+  options      SessionOption[]
+  questions    Question[]
+  answers      ParticipantAnswer[]
+  aiReports    AiReport[]
+  programItems ProgramItem[]
+}
+
+model SessionOption {
+  id          String        @id @default(cuid())
+  sessionId   String
+  title       String
+  description String?
+  location    String?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  session     Session       @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  questions   Question[]
+  answers     ParticipantAnswer[]
+  aiReports   AiReport[]
+}
+
+model Question {
+  id              String              @id @default(cuid())
+  sessionId       String?
+  sessionOptionId String?
+  text            String
+  isActive        Boolean             @default(true)
+  broadcastedAt   DateTime?
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+  session         Session?            @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  sessionOption   SessionOption?      @relation(fields: [sessionOptionId], references: [id], onDelete: Cascade)
+  answers         ParticipantAnswer[]
+  aiReports       AiReport[]
+}
+
+model Participant {
+  id             String              @id @default(cuid())
+  eventId        String
+  telegramId     String              @unique
+  firstName      String?
+  lastName       String?
+  username       String?
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+  event          Event               @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  answers        ParticipantAnswer[]
+
+  @@index([eventId])
+}
+
+model ParticipantAnswer {
+  id              String         @id @default(cuid())
+  participantId   String
+  questionId      String
+  sessionId       String?
+  sessionOptionId String?
+  answerText      String
+  createdAt       DateTime       @default(now())
+  participant     Participant    @relation(fields: [participantId], references: [id], onDelete: Cascade)
+  question        Question       @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  session         Session?       @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  sessionOption   SessionOption? @relation(fields: [sessionOptionId], references: [id], onDelete: SetNull)
+
+  @@index([questionId])
+  @@index([sessionId])
+  @@index([sessionOptionId])
+}
+
+model AiReport {
+  id              String          @id @default(cuid())
+  eventId         String
+  eventDayId      String?
+  sessionId       String?
+  sessionOptionId String?
+  questionId      String?
+  scope           AiReportScope
+  cacheKey        String
+  sourceCount     Int
+  summary         String
+  themes          Json
+  frequentIdeas   Json
+  sentiment       String?
+  problems        Json
+  insights        Json
+  recommendations Json
+  rawResponse     Json
+  generatedAt     DateTime        @default(now())
+  event           Event           @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  eventDay        EventDay?       @relation(fields: [eventDayId], references: [id], onDelete: SetNull)
+  session         Session?        @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  sessionOption   SessionOption?  @relation(fields: [sessionOptionId], references: [id], onDelete: SetNull)
+  question        Question?       @relation(fields: [questionId], references: [id], onDelete: SetNull)
+
+  @@unique([scope, cacheKey])
+  @@index([eventId, scope])
+}
